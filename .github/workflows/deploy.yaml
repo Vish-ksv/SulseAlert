@@ -1,0 +1,75 @@
+name: Deploy SulseAlert Agent
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+env:
+  PROJECT_ID: your-gcp-project-id  # <<< CHANGE THIS >>>
+  REGION: us-central1
+  GCS_BUCKET_NAME: your-gcs-bucket-name # <<< CHANGE THIS >>>
+  AGENT_SERVICE_NAME: sulsealert-agent
+  TRIGGER_FUNCTION_NAME: sulsealert-websub-trigger
+  YOUTUBE_CHANNEL_ID: UC-lHJZR3Gqxm24_Vd_AJ_EA # Example: PewDiePie Channel ID
+  TARGET_PERSON: The-Subject-of-Analysis
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: 'read'
+      id-token: 'write'
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud
+        id: auth
+        uses: google-github-actions/auth@v2
+        with:
+          # Ensure this provider ID matches your Workload Identity Federation setup
+          workload_identity_provider: projects/${{ env.PROJECT_ID }}/locations/global/workloadIdentityPools/github-pool/providers/github-provider
+          service_account: github-actions-deployer@${{ env.PROJECT_ID }}.iam.gserviceaccount.com
+
+      # --- STEP 1: Deploy Cloud Run Agent Service (The Agent Core) ---
+      - name: Build and Push Agent Docker Image
+        run: gcloud builds submit --tag gcr.io/${{ env.PROJECT_ID }}/${{ env.AGENT_SERVICE_NAME }} .
+
+      - name: Deploy Cloud Run Agent Service
+        id: deploy_agent
+        uses: google-github-actions/deploy-cloudrun@v2
+        with:
+          service: ${{ env.AGENT_SERVICE_NAME }}
+          image: gcr.io/${{ env.PROJECT_ID }}/${{ env.AGENT_SERVICE_NAME }}
+          region: ${{ env.REGION }}
+          flags: |
+            --no-allow-unauthenticated # Important for secure GCP-to-GCP comms
+            --set-env-vars GCS_BUCKET_NAME=${{ env.GCS_BUCKET_NAME }}
+            --set-env-vars TARGET_PERSON=${{ env.TARGET_PERSON }}
+
+      # --- STEP 2: Deploy Cloud Function Trigger ---
+      - name: Deploy Cloud Function Trigger
+        id: deploy_trigger
+        uses: google-github-actions/deploy-cloud-functions@v2
+        with:
+          name: ${{ env.TRIGGER_FUNCTION_NAME }}
+          runtime: python310
+          region: ${{ env.REGION }}
+          source: src/trigger_function
+          entry_point: handle_youtube_notification
+          trigger_http: true
+          allow_unauthenticated: true
+          env_vars: |
+            AGENT_SERVICE_URL: ${{ steps.deploy_agent.outputs.uri }}
+            TARGET_PERSON: ${{ env.TARGET_PERSON }}
+            # Pass the trigger function's service account to the Agent for GCP-to-GCP authentication
+            TRIGGER_SERVICE_ACCOUNT: ${{ env.PROJECT_ID }}@appspot.gserviceaccount.com
+            
+      # --- STEP 3: WebSub Subscription Output ---
+      - name: Output Trigger URL for WebSub Subscription
+        run: |
+          echo "Trigger Function URL: ${{ steps.deploy_trigger.outputs.url }}"
+          echo "ACTION REQUIRED: Use the URL above to subscribe to the YouTube WebSub Hub."

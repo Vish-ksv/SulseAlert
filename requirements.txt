@@ -1,0 +1,10 @@
+Flask
+gunicorn
+langchain
+langchain-google-vertexai
+google-cloud-aiplatform
+google-cloud-storage
+google-cloud-speech
+firebase-admin
+vaderSentiment
+yt-dlp
