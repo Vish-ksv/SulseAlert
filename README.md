@@ -88,11 +88,13 @@ curl -X POST http://localhost:8080/ \
 
 ## 4. Deployment via CI/CD (GitHub Actions)
 
-The deployment is handled by the GitHub Actions workflow defined in `.github/workflows/deploy.yml`.
+The deployment is handled by the GitHub Actions workflow defined in `.github/workflows/deploy.yaml`.
+
+> **Note:** Before deploying, you must set up Workload Identity Federation. See [SETUP.md](SETUP.md) for detailed instructions.
 
 ### A. Configuration
 
-1. **Edit `deploy.yml`:** Update the `env` variables at the top of the file with your specific values:
+1. **Edit `deploy.yaml`:** Update the `env` variables at the top of the file with your specific values:
    - `PROJECT_ID`
    - `GCS_BUCKET_NAME`
    - `YOUTUBE_CHANNEL_ID`

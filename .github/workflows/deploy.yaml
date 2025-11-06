@@ -7,13 +7,13 @@ on:
   workflow_dispatch:
 
 env:
-  PROJECT_ID: your-gcp-project-id  # <<< CHANGE THIS >>>
+  PROJECT_ID: gleaming-orbit-469115-t3  
   REGION: us-central1
-  GCS_BUCKET_NAME: your-gcs-bucket-name # <<< CHANGE THIS >>>
+  GCS_BUCKET_NAME: gleaming-orbit-469115-t3-sulsealert-media 
   AGENT_SERVICE_NAME: sulsealert-agent
   TRIGGER_FUNCTION_NAME: sulsealert-websub-trigger
-  YOUTUBE_CHANNEL_ID: UC-lHJZR3Gqxm24_Vd_AJ_EA # Example: PewDiePie Channel ID
-  TARGET_PERSON: The-Subject-of-Analysis
+  YOUTUBE_CHANNEL_ID: UC-lHJZR3Gqxm24_Vd_AJ_EA ### TODOD CHANGE THIS 
+  TARGET_PERSON: The-Subject-of-Analysis ### TODOD CHANGE THIS 
 
 jobs:
   deploy:
