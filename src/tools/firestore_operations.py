@@ -188,11 +188,33 @@ def add_audio_metadata(
         "target_person": target_person,
         "audio_file_name": audio_file_name,
         "timestamp": timestamp,
-        "created_at": datetime.datetime.now()
+        "created_at": datetime.datetime.now(),
+        "transcribed_text": None,  # Will be updated after transcription
+        "transcription_status": "pending"
     }
     
     doc_id = add_document('youtube_audio_files', audio_metadata)
     return doc_id
+
+
+def update_audio_metadata_with_transcription(document_id: str, transcribed_text: str) -> bool:
+    """
+    Updates audio metadata document with transcribed text.
+    
+    Args:
+        document_id: Firestore document ID of the audio metadata
+        transcribed_text: Full transcribed text from the audio
+        
+    Returns:
+        True if update successful
+    """
+    update_data = {
+        "transcribed_text": transcribed_text,
+        "transcription_status": "completed",
+        "transcription_updated_at": datetime.datetime.now()
+    }
+    
+    return update_document('youtube_audio_files', document_id, update_data)
 
 
 def add_sentiment_report(report_json: str) -> str:

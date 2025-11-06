@@ -5,6 +5,7 @@ Transcribes audio files using OpenAI's Whisper API with word-level timestamps.
 import os
 import json
 import logging
+from typing import Tuple, List, Dict, Any
 from openai import OpenAI
 
 # --- Configuration ---
@@ -16,16 +17,18 @@ openai_client = OpenAI(api_key=OPENAI_API_KEY) if OPENAI_API_KEY else None
 logger = logging.getLogger(__name__)
 
 
-def transcribe_audio_whisper(audio_file_path: str) -> list:
+def transcribe_audio_whisper(audio_file_path: str) -> Tuple[List[Dict[str, Any]], str]:
     """
     Transcribes audio file using OpenAI Whisper-1 model.
-    Returns word-level timestamps.
+    Returns word-level timestamps and full transcribed text.
     
     Args:
         audio_file_path: Path to local audio file
         
     Returns:
-        List of word segments with timestamps: [{"word": "...", "start_time_sec": ...}]
+        Tuple of (word_segments, full_text):
+        - word_segments: List of word segments with timestamps: [{"word": "...", "start_time_sec": ...}]
+        - full_text: Complete transcribed text as a string
     """
     if not openai_client:
         raise ValueError("OPENAI_API_KEY environment variable not set")
@@ -45,6 +48,14 @@ def transcribe_audio_whisper(audio_file_path: str) -> list:
                 response_format="verbose_json",
                 timestamp_granularities=["word"]
             )
+        
+        # Extract full text from the response
+        full_text = ""
+        if hasattr(transcription, 'text') and transcription.text:
+            full_text = transcription.text
+        elif hasattr(transcription, 'segments') and transcription.segments:
+            # Fallback: join segment texts
+            full_text = " ".join([segment.text for segment in transcription.segments if hasattr(segment, 'text')])
         
         # Extract word-level timestamps from the response
         word_segments = []
@@ -92,9 +103,13 @@ def transcribe_audio_whisper(audio_file_path: str) -> list:
                         "start_time_sec": float(i * 0.5)  # Estimate 0.5s per word
                     })
         
+        # If full_text is still empty, construct it from word segments
+        if not full_text and word_segments:
+            full_text = " ".join([segment.get("word", "") for segment in word_segments])
+        
         logger.info(f"Transcription complete: {len(word_segments)} words")
         
-        return word_segments
+        return word_segments, full_text
         
     except Exception as e:
         logger.error(f"Error transcribing audio with Whisper: {e}", exc_info=True)
@@ -112,6 +127,6 @@ def transcribe_audio_file(audio_file_path: str) -> str:
         JSON string containing word segments with timestamps:
         [{"word": "...", "start_time_sec": ...}]
     """
-    word_segments = transcribe_audio_whisper(audio_file_path)
+    word_segments, _ = transcribe_audio_whisper(audio_file_path)
     return json.dumps(word_segments)
 
