@@ -7,13 +7,14 @@ on:
   workflow_dispatch:
 
 env:
-  PROJECT_ID: gleaming-orbit-469115-t3  
+  # TODO: Update these values with your configuration
+  PROJECT_ID: your-gcp-project-id
   REGION: us-central1
-  GCS_BUCKET_NAME: gleaming-orbit-469115-t3-sulsealert-media 
+  GCS_BUCKET_NAME: your-gcs-bucket-name
   AGENT_SERVICE_NAME: sulsealert-agent
   TRIGGER_FUNCTION_NAME: sulsealert-websub-trigger
-  YOUTUBE_CHANNEL_ID: UC-lHJZR3Gqxm24_Vd_AJ_EA ### TODOD CHANGE THIS 
-  TARGET_PERSON: The-Subject-of-Analysis ### TODOD CHANGE THIS 
+  YOUTUBE_CHANNEL_ID: YOUR_CHANNEL_ID
+  TARGET_PERSON: Target-Person-Name 
 
 jobs:
   deploy:
@@ -46,9 +47,11 @@ jobs:
           image: gcr.io/${{ env.PROJECT_ID }}/${{ env.AGENT_SERVICE_NAME }}
           region: ${{ env.REGION }}
           flags: |
-            --no-allow-unauthenticated # Important for secure GCP-to-GCP comms
+            --no-allow-unauthenticated
             --set-env-vars GCS_BUCKET_NAME=${{ env.GCS_BUCKET_NAME }}
             --set-env-vars TARGET_PERSON=${{ env.TARGET_PERSON }}
+            --set-env-vars PROJECT_ID=${{ env.PROJECT_ID }}
+            --set-env-vars REGION=${{ env.REGION }}
 
       # --- STEP 2: Deploy Cloud Function Trigger ---
       - name: Deploy Cloud Function Trigger
@@ -58,7 +61,7 @@ jobs:
           name: ${{ env.TRIGGER_FUNCTION_NAME }}
           runtime: python310
           region: ${{ env.REGION }}
-          source: src/trigger_function
+          source: src/trigger_functions
           entry_point: handle_youtube_notification
           trigger_http: true
           allow_unauthenticated: true

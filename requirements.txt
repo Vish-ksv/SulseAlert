@@ -1,10 +1,9 @@
-Flask
-gunicorn
-langchain
-langchain-google-vertexai
-google-cloud-aiplatform
-google-cloud-storage
-google-cloud-speech
-firebase-admin
-vaderSentiment
-yt-dlp
+Flask==3.0.0
+gunicorn==21.2.0
+# Google ADK for agent development
+google-adk
+google-cloud-aiplatform==1.38.0
+google-cloud-storage==2.14.0
+google-cloud-speech==2.21.0
+firebase-admin==6.4.0
+yt-dlp==2024.1.1

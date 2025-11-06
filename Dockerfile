@@ -15,4 +15,4 @@ COPY src/ /app/src/
 
 # Set the entry point
 # The -b 0.0.0.0:$PORT binding is critical for Cloud Run
-CMD exec gunicorn -b 0.0.0.0:$PORT src.agent_orchestrator:app
+CMD exec gunicorn -b 0.0.0.0:$PORT src.main:app
