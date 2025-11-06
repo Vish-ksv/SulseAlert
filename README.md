@@ -304,6 +304,9 @@ The system uses two Firestore collections:
    - `audio_file_name` - GCS path to audio file
    - `timestamp` - Processing timestamp
    - `created_at` - Document creation timestamp
+   - `transcribed_text` - Full transcribed text from the audio (updated after transcription)
+   - `transcription_status` - Status of transcription ("pending" or "completed")
+   - `transcription_updated_at` - Timestamp when transcription was completed
 
 2. **`youtube_sentiment_reports`** - Sentiment analysis reports
    - `analysis_date` - Analysis timestamp
@@ -419,6 +422,11 @@ The service exposes a `/health` endpoint for monitoring.
 **Error: "OPENAI_API_KEY environment variable not set"**
 - **Solution**: Create `.env` file with `OPENAI_API_KEY=your-key` and source it: `source .env`
 - Or export it: `export OPENAI_API_KEY=your-key`
+
+**Stop the running server:**
+- **Quick command**: `lsof -ti:8080 | xargs kill` (kills process on port 8080)
+- **Or**: `kill $(lsof -ti:8080)` (alternative syntax)
+- **Or**: Press `Ctrl+C` in the terminal where the server is running
 
 ## Documentation
 

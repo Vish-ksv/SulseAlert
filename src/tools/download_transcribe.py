@@ -15,7 +15,7 @@ from pathlib import Path
 import yt_dlp
 from google.cloud import storage
 from src.tools.transcribe import transcribe_audio_whisper
-from src.tools.firestore_operations import add_audio_metadata
+from src.tools.firestore_operations import add_audio_metadata, update_audio_metadata_with_transcription
 
 
 def check_ffmpeg_available():
@@ -38,14 +38,14 @@ def check_ffmpeg_available():
         raise RuntimeError(error_msg)
 
 # --- Configuration ---
-GCS_BUCKET = os.environ.get("GCS_BUCKET_NAME")
+GCS_BUCKET_NAME = os.environ.get("GCS_BUCKET_NAME")
 
 # Audio configuration
 AUDIO_FORMAT = "mp3"
 AUDIO_QUALITY = "192"
 
 # Initialize clients
-storage_client = storage.Client() if GCS_BUCKET else None
+storage_client = storage.Client() if GCS_BUCKET_NAME else None
 
 logger = logging.getLogger(__name__)
 
@@ -158,19 +158,19 @@ def upload_to_gcs(local_file_path: str, gcs_object_name: str) -> str:
     Returns:
         GCS URI (gs://bucket/object)
     """
-    if not GCS_BUCKET:
+    if not GCS_BUCKET_NAME:
         raise ValueError("GCS_BUCKET_NAME environment variable not set")
     
     if not storage_client:
         raise ValueError("Storage client not initialized")
     
-    bucket = storage_client.bucket(GCS_BUCKET)
+    bucket = storage_client.bucket(GCS_BUCKET_NAME)
     blob = bucket.blob(gcs_object_name)
     
-    logger.info(f"Uploading {local_file_path} to gs://{GCS_BUCKET}/{gcs_object_name}")
+    logger.info(f"Uploading {local_file_path} to gs://{GCS_BUCKET_NAME}/{gcs_object_name}")
     blob.upload_from_filename(local_file_path)
     
-    gcs_uri = f"gs://{GCS_BUCKET}/{gcs_object_name}"
+    gcs_uri = f"gs://{GCS_BUCKET_NAME}/{gcs_object_name}"
     logger.info(f"Upload complete: {gcs_uri}")
     
     return gcs_uri
@@ -210,7 +210,7 @@ def download_transcribe_audio(youtube_url: str, target_person: str = None) -> st
         video_id = download_result.get("video_id", "unknown")
         
         # Step 2: Upload to GCS (mandatory)
-        if not GCS_BUCKET:
+        if not GCS_BUCKET_NAME:
             raise ValueError("GCS_BUCKET_NAME environment variable must be set for audio storage")
         
         if not storage_client:
@@ -223,17 +223,18 @@ def download_transcribe_audio(youtube_url: str, target_person: str = None) -> st
         logger.info(f"Audio file uploaded to GCS: {gcs_uri}")
         
         # Step 3: Log audio metadata to Firestore
+        audio_metadata_doc_id = None
         if target_person:
             try:
                 timestamp = datetime.datetime.now()
-                doc_id = add_audio_metadata(
+                audio_metadata_doc_id = add_audio_metadata(
                     channel_id=channel_id,
                     youtube_url=youtube_url,
                     target_person=target_person,
                     audio_file_name=audio_file_name,
                     timestamp=timestamp
                 )
-                logger.info(f"Audio metadata logged to Firestore with Document ID: {doc_id}")
+                logger.info(f"Audio metadata logged to Firestore with Document ID: {audio_metadata_doc_id}")
             except Exception as e:
                 logger.warning(f"Failed to log audio metadata to Firestore (non-critical): {e}")
         else:
@@ -241,9 +242,18 @@ def download_transcribe_audio(youtube_url: str, target_person: str = None) -> st
         
         # Step 4: Transcribe using Whisper-1 (from local file)
         logger.info("Transcribing audio with Whisper-1")
-        word_segments = transcribe_audio_whisper(local_audio_path)
+        word_segments, transcribed_text = transcribe_audio_whisper(local_audio_path)
         
-        # Step 5: Clean up local file
+        # Step 5: Update Firestore document with transcribed text
+        if audio_metadata_doc_id and transcribed_text:
+            try:
+                # Update Firestore document with transcribed text
+                update_audio_metadata_with_transcription(audio_metadata_doc_id, transcribed_text)
+                logger.info(f"Updated Firestore document {audio_metadata_doc_id} with transcribed text ({len(transcribed_text)} characters)")
+            except Exception as e:
+                logger.warning(f"Failed to update Firestore with transcribed text (non-critical): {e}")
+        
+        # Step 6: Clean up local file
         if local_audio_path and os.path.exists(local_audio_path):
             os.remove(local_audio_path)
             logger.info(f"Cleaned up local file: {local_audio_path}")

@@ -202,7 +202,8 @@ Firestore Database:
    - Download video → Extract audio
    - Upload audio file to GCS (mandatory)
    - Log audio metadata to Firestore (`youtube_audio_files` collection)
-   - Transcribe audio with Whisper-1 → Get word-level timestamps
+   - Transcribe audio with Whisper-1 → Get word-level timestamps and full text
+   - Update Firestore document with transcribed text
    - Find mentions of target person → Analyze sentiment with LLM
    - Generate analysis report
 3. **Output**: Two Firestore documents:
@@ -214,6 +215,9 @@ Firestore Database:
    - `audio_file_name` - GCS path to audio file
    - `timestamp` - Processing timestamp
    - `created_at` - Document creation timestamp
+   - `transcribed_text` - Full transcribed text from the audio (updated after transcription)
+   - `transcription_status` - Status of transcription ("pending" or "completed")
+   - `transcription_updated_at` - Timestamp when transcription was completed
    
    **Sentiment Analysis Report (`youtube_sentiment_reports` collection)**:
    - `analysis_date` - Analysis timestamp
