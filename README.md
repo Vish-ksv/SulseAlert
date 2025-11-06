@@ -12,8 +12,9 @@ The system uses a **dedicated sentiment analysis agent** powered by Gemini LLM, 
 | **Trigger** | Google Cloud Function | Receives the WebSub notification and initiates the workflow via HTTP |
 | **Agent Service** | Cloud Run (Flask) | Main orchestrator that coordinates the workflow |
 | **Sentiment Agent** | Google ADK Agent powered by **Gemini 2.0 Flash** | Specialized agent for sentiment analysis with context understanding |
-| **Tools** | Python Libraries (yt-dlp, Speech-to-Text, LLM) | Executes: Download → Transcribe → Analyze → Log |
-| **Data Persistence** | **Firestore** | Stores the final, structured sentiment alerts (reports) |
+| **Tools** | Python Libraries (yt-dlp, Whisper-1, LLM) | Executes: Download → Upload to GCS → Log Metadata → Transcribe → Analyze → Log Report |
+| **Data Persistence** | **Firestore** | Stores audio metadata and sentiment analysis reports |
+| **Storage** | **Google Cloud Storage** | Stores audio files for archival |
 
 ### Workflow Diagram
 
@@ -25,13 +26,20 @@ The system uses a **dedicated sentiment analysis agent** powered by Gemini LLM, 
 3. Cloud Function → Cloud Run Service (Main Orchestrator)
    ↓
 4. Main Orchestrator:
-   ├─→ Step 1: Download & Transcribe Audio
-   ├─→ Step 2: Sentiment Analysis Agent (Gemini-powered)
+   ├─→ Step 1: Download Audio & Upload to GCS
+   │   ├─→ Download YouTube video audio
+   │   ├─→ Upload audio file to GCS (mandatory)
+   │   └─→ Log audio metadata to Firestore (youtube_audio_files collection)
+   ├─→ Step 2: Transcribe Audio
+   │   └─→ Transcribe with Whisper-1 (word-level timestamps)
+   ├─→ Step 3: Sentiment Analysis Agent (Gemini-powered)
    │   ├─→ Extract Mentions
    │   └─→ Analyze Sentiment with Context
-   └─→ Step 3: Log to Firestore
+   └─→ Step 4: Log Analysis Report to Firestore
    ↓
-5. Sentiment Alert saved to Firestore
+5. Results saved to Firestore:
+   ├─→ Audio metadata (youtube_audio_files collection)
+   └─→ Sentiment analysis report (youtube_sentiment_reports collection)
 ```
 
 ## Prerequisites
@@ -44,7 +52,7 @@ Before deploying, ensure you have:
    - Cloud Functions API
    - Cloud Build API
    - Cloud Storage API
-   - Cloud Speech-to-Text API
+   - OpenAI Whisper-1 API (for transcription)
    - Vertex AI API
    - Firestore API
 3. **Firebase/Firestore** initialized in your project
@@ -62,7 +70,15 @@ cd SulseAlertAgent
 
 ### 2. Configure GitHub Actions
 
-Edit `.github/workflows/deploy.yaml` and update the environment variables:
+**2a. Set GitHub Secret for OpenAI API Key:**
+- Go to your repository on GitHub
+- Navigate to **Settings** > **Secrets and variables** > **Actions**
+- Click **New repository secret**
+- Name: `OPENAI_API_KEY`
+- Value: Your OpenAI API key
+- Click **Add secret**
+
+**2b. Edit `.github/workflows/deploy.yaml` and update the environment variables:**
 
 ```yaml
 env:
@@ -72,6 +88,8 @@ env:
   YOUTUBE_CHANNEL_ID: YOUR_CHANNEL_ID
   TARGET_PERSON: Target-Person-Name
 ```
+
+**Note:** The workflow automatically uses `OPENAI_API_KEY` from GitHub Secrets (configured in step 2a).
 
 ### 3. Set Up Workload Identity Federation
 
@@ -118,14 +136,44 @@ source venv/bin/activate  # On Windows: venv\Scripts\activate
 # Install dependencies
 pip install -r requirements.txt
 
-# Set environment variables
-export GCS_BUCKET_NAME="your-gcs-bucket-name"
-export PROJECT_ID="your-project-id"
-export REGION="us-central1"
+# Create .env file from template
+cp .env.example .env
+# Edit .env and replace placeholder values with your actual configuration
+
+# Or create .env file manually with your configuration
+cat > .env << EOF
+# Google Cloud Platform Configuration
+PROJECT_ID=your-gcp-project-id
+REGION=us-central1
+GCS_BUCKET_NAME=your-gcs-bucket-name
+
+# Target Configuration
+TARGET_PERSON=Target-Person-Name
+
+# AI Model Configuration
+GEMINI_MODEL=gemini-2.0-flash-exp
+OPENAI_API_KEY=your-openai-api-key
+
+# Server Configuration
+PORT=8080
+
+# GitHub Actions / Deployment Configuration (for Workload Identity Federation setup)
+REPO_OWNER=your-github-username
+REPO_NAME=SulseAlertAgent
+DEPLOYER_SA_ID=github-actions-deployer@\${PROJECT_ID}.iam.gserviceaccount.com
+
+# YouTube Configuration (for deployment workflow)
+YOUTUBE_CHANNEL_ID=YOUR_CHANNEL_ID
+EOF
+
+# Source .env to load environment variables
+source .env
 
 # Authenticate with GCP
 gcloud auth application-default login
 ```
+
+**Note:** The `.env` file is already in `.gitignore` and will not be committed to the repository. Make sure to set your actual values in `.env`.
 
 ### Run Locally
 
@@ -160,12 +208,18 @@ SulseAlertAgent/
 ├── src/
 │   ├── main.py                  # Main orchestrator (Flask app)
 │   ├── sentiment_agent.py       # Sentiment analysis agent
-│   ├── agent_tools_with_sentiment_agent.py  # Tools wrapper
+│   ├── tools/                   # Workflow tools directory
+│   │   ├── __init__.py          # Tools package initialization
+│   │   ├── download_transcribe.py  # Download, upload to GCS & transcribe tool
+│   │   ├── transcribe.py           # Whisper-1 transcription tool
+│   │   ├── sentiment_analysis.py   # Sentiment analysis tool
+│   │   └── firestore_operations.py # Common Firestore CRUD operations
 │   └── trigger_functions/
 │       ├── main.py              # Cloud Function handler
 │       └── requirements.txt     # Function dependencies
 ├── Dockerfile                   # Container image
 ├── requirements.txt             # Python dependencies
+├── .env.example                 # Environment variables template
 ├── README.md                    # This file
 └── docs/                        # Documentation
     ├── SETUP.md                 # Setup instructions
@@ -179,21 +233,86 @@ SulseAlertAgent/
 - **Dedicated Sentiment Agent**: Uses Google ADK with Gemini LLM for intelligent sentiment analysis
 - **Context Understanding**: Analyzes full context, understands sarcasm and irony
 - **Event-Driven**: Automatically processes new YouTube videos
+- **Audio Archival**: All audio files are uploaded to GCS and metadata logged to Firestore
 - **Production Ready**: Error handling, logging, health checks
 - **CI/CD**: Automated deployment via GitHub Actions
 
+## Firestore Collections
+
+The system uses two Firestore collections:
+
+1. **`youtube_audio_files`** - Audio file metadata
+   - `channel_id` - YouTube channel ID
+   - `youtube_url` - Original YouTube video URL
+   - `target_person` - Target person name
+   - `audio_file_name` - GCS path to audio file
+   - `timestamp` - Processing timestamp
+   - `created_at` - Document creation timestamp
+
+2. **`youtube_sentiment_reports`** - Sentiment analysis reports
+   - `analysis_date` - Analysis timestamp
+   - `youtube_url` - Original YouTube video URL
+   - `target_person` - Target person name
+   - `total_mentions` - Number of mentions found
+   - `average_score` - Average sentiment score (-1.0 to 1.0)
+   - `mentions` - Array of mention details with timestamps, sentiment scores, and context
+
 ## Environment Variables
+
+### Local Development
+
+Create a `.env` file in the project root with your configuration:
+
+```bash
+# Create .env file with your values
+cat > .env << EOF
+PROJECT_ID=your-gcp-project-id
+REGION=us-central1
+GCS_BUCKET_NAME=your-gcs-bucket-name
+TARGET_PERSON=Target-Person-Name
+GEMINI_MODEL=gemini-2.0-flash-exp
+OPENAI_API_KEY=your-openai-api-key
+PORT=8080
+EOF
+
+# Then source it to load environment variables
+source .env
+```
+
+**Note:** 
+- The `.env` file is already in `.gitignore` and will not be committed to the repository.
+- A `.env.example` template file is provided - copy it to `.env` and fill in your values: `cp .env.example .env`
+
+**Required Variables (Local Development):**
+- `PROJECT_ID` - GCP project ID
+- `REGION` - GCP region (default: us-central1)
+- `GCS_BUCKET_NAME` - Google Cloud Storage bucket for audio files (required for audio storage)
+- `TARGET_PERSON` - Default target person for sentiment analysis
+- `OPENAI_API_KEY` - OpenAI API key for Whisper-1 transcription
+
+**Optional Variables:**
+- `GEMINI_MODEL` - Gemini model name (default: gemini-2.0-flash-exp)
+- `PORT` - Server port (default: 8080)
+
+**Deployment/Setup Variables:**
+These are used for GitHub Actions Workload Identity Federation setup (see [docs/SETUP.md](docs/SETUP.md)):
+- `REPO_OWNER` - Your GitHub username/organization
+- `REPO_NAME` - Repository name (default: SulseAlertAgent)
+- `DEPLOYER_SA_ID` - Service account ID for GitHub Actions (default: `github-actions-deployer@${PROJECT_ID}.iam.gserviceaccount.com`)
+- `YOUTUBE_CHANNEL_ID` - YouTube channel ID to monitor (for deployment workflow)
 
 ### Cloud Run Service
 
-- `GCS_BUCKET_NAME` - Google Cloud Storage bucket for audio files
+The following environment variables are set during deployment:
+- `GCS_BUCKET_NAME` - Google Cloud Storage bucket for audio files (required)
 - `TARGET_PERSON` - Default target person for sentiment analysis
 - `PROJECT_ID` - GCP project ID
 - `REGION` - GCP region
+- `OPENAI_API_KEY` - OpenAI API key for Whisper-1 transcription (set as secret)
 
 ### Cloud Function
 
-- `AGENT_SERVICE_URL` - URL of the Cloud Run service
+- `AGENT_SERVICE_URL` - URL of the Cloud Run service (set automatically during deployment)
 - `TARGET_PERSON` - Target person for sentiment analysis
 
 ## Monitoring
@@ -224,9 +343,10 @@ The service exposes a `/health` endpoint for monitoring.
 ### Runtime Issues
 
 1. **Check Cloud Run logs** for errors
-2. **Verify environment variables** are set correctly
-3. **Check Firestore** is initialized
-4. **Verify GCS bucket** exists and is accessible
+2. **Verify environment variables** are set correctly (especially `GCS_BUCKET_NAME` and `OPENAI_API_KEY`)
+3. **Check Firestore** is initialized and collections are accessible
+4. **Verify GCS bucket** exists, is accessible, and has proper permissions
+5. **Check Firestore collections** - Verify `youtube_audio_files` and `youtube_sentiment_reports` collections exist
 
 ## Documentation
 

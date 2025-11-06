@@ -9,11 +9,12 @@ from flask import Flask, request, jsonify
 from datetime import datetime
 
 # Import production tools
-from src.agent_tools_with_sentiment_agent import (
+from src.tools import (
     download_transcribe_audio,
     analyze_sentiment_for_person_tool,
     log_analysis_report
 )
+# Note: log_analysis_report is imported from src.tools.firestore_operations via __init__.py
 
 # --- Logging Configuration ---
 logging.basicConfig(
@@ -64,7 +65,7 @@ def run_workflow():
         # Step 1: Download and transcribe audio
         logger.info("Step 1: Downloading and transcribing audio")
         try:
-            segments_json = download_transcribe_audio(youtube_url)
+            segments_json = download_transcribe_audio(youtube_url, target_person=target_person)
             logger.info("Audio transcription complete")
         except Exception as e:
             logger.error(f"Transcription failed: {e}", exc_info=True)

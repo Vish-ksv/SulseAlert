@@ -18,13 +18,15 @@ Before starting, ensure you have:
 
 ### 1. Set Environment Variables
 
-Replace the placeholders with your actual values:
+Replace the placeholders with your actual values. You can also reference `.env.example` for all available variables:
 
 ```bash
 export PROJECT_ID="your-gcp-project-id"
 export REPO_OWNER="your-github-username"
 export REPO_NAME="SulseAlertAgent"
 ```
+
+**Note:** These variables are used for the setup process. For local development, see `.env.example` in the repository root.
 
 ### 2. Enable Required APIs
 

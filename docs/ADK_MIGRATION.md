@@ -118,10 +118,13 @@ pip install -r requirements.txt
 
 ## Environment Variables
 
-Ensure these are set for ADK:
+Ensure these are set for ADK and the full workflow:
 - `PROJECT_ID` - GCP project ID
 - `REGION` - GCP region (default: us-central1)
+- `GCS_BUCKET_NAME` - Google Cloud Storage bucket for audio files (required)
 - `GEMINI_MODEL` - Model name (default: gemini-2.0-flash-exp)
+- `OPENAI_API_KEY` - OpenAI API key for Whisper-1 transcription (required)
+- `TARGET_PERSON` - Target person name for sentiment analysis
 
 ## Testing
 
