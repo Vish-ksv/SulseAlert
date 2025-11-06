@@ -10,11 +10,32 @@ import hashlib
 import tempfile
 import logging
 import datetime
+import shutil
 from pathlib import Path
 import yt_dlp
 from google.cloud import storage
 from src.tools.transcribe import transcribe_audio_whisper
 from src.tools.firestore_operations import add_audio_metadata
+
+
+def check_ffmpeg_available():
+    """
+    Check if ffmpeg and ffprobe are available in the system PATH.
+    Raises RuntimeError with helpful message if not found.
+    """
+    ffmpeg_path = shutil.which("ffmpeg")
+    ffprobe_path = shutil.which("ffprobe")
+    
+    if not ffmpeg_path or not ffprobe_path:
+        error_msg = (
+            "ffmpeg and/or ffprobe not found. Please install ffmpeg:\n"
+            "  macOS: brew install ffmpeg\n"
+            "  Linux (Ubuntu/Debian): sudo apt-get install ffmpeg\n"
+            "  Linux (Fedora/RHEL): sudo dnf install ffmpeg\n"
+            "  Windows: Download from https://ffmpeg.org/download.html\n"
+            "After installation, verify with: ffmpeg -version && ffprobe -version"
+        )
+        raise RuntimeError(error_msg)
 
 # --- Configuration ---
 GCS_BUCKET = os.environ.get("GCS_BUCKET_NAME")
@@ -53,6 +74,9 @@ def download_youtube_audio(youtube_url: str, output_dir: str) -> dict:
     Returns:
         Dictionary with status, file_path, title, unique_name, and url
     """
+    # Check if ffmpeg is available before proceeding
+    check_ffmpeg_available()
+    
     if not youtube_url:
         raise ValueError("Missing 'youtube_url' input")
     

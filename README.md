@@ -57,7 +57,7 @@ Before deploying, ensure you have:
    - Firestore API
 3. **Firebase/Firestore** initialized in your project
 4. **GitHub Actions Setup:** Workload Identity Federation configured (see [docs/SETUP.md](docs/SETUP.md))
-5. **Local Tools:** `gcloud CLI`, `git`, and `Docker`
+5. **Local Tools:** `gcloud CLI`, `git`, `Docker`, and `ffmpeg` (for local development)
 
 ## Quick Start
 
@@ -126,6 +126,36 @@ See [docs/WEBSUB_SUBSCRIPTION.md](docs/WEBSUB_SUBSCRIPTION.md) for detailed inst
 
 ## Local Testing
 
+### Prerequisites
+
+**Install ffmpeg (required for yt-dlp audio processing):**
+
+**macOS (using Homebrew):**
+```bash
+brew install ffmpeg
+```
+
+**Linux (Ubuntu/Debian):**
+```bash
+sudo apt-get update
+sudo apt-get install -y ffmpeg
+```
+
+**Linux (Fedora/RHEL):**
+```bash
+sudo dnf install ffmpeg
+```
+
+**Windows:**
+- Download from https://ffmpeg.org/download.html
+- Extract and add to PATH, or use: `choco install ffmpeg` (if using Chocolatey)
+
+**Verify installation:**
+```bash
+ffmpeg -version
+ffprobe -version
+```
+
 ### Setup
 
 ```bash
@@ -177,9 +207,35 @@ gcloud auth application-default login
 
 ### Run Locally
 
+**Option 1: Use the run script (Easiest)**
 ```bash
+# Make sure virtual environment is activated
+source venv/bin/activate
+
+# Run the application
+./run_local.sh
+```
+
+**Option 2: Run as a module (Recommended)**
+```bash
+# From project root directory
+python -m src.main
+```
+
+**Option 3: Set PYTHONPATH**
+```bash
+# From project root directory
+export PYTHONPATH="${PYTHONPATH}:$(pwd)"
 python src/main.py
 ```
+
+**Option 4: Use gunicorn (Production-like)**
+```bash
+# From project root directory
+gunicorn -b 0.0.0.0:8080 src.main:app
+```
+
+**Note:** Always run from the project root directory. The `src` package must be importable from the project root.
 
 ### Test Endpoint
 
@@ -347,6 +403,22 @@ The service exposes a `/health` endpoint for monitoring.
 3. **Check Firestore** is initialized and collections are accessible
 4. **Verify GCS bucket** exists, is accessible, and has proper permissions
 5. **Check Firestore collections** - Verify `youtube_audio_files` and `youtube_sentiment_reports` collections exist
+
+### Local Development Issues
+
+**Error: "ffprobe and ffmpeg not found"**
+- **Solution**: Install ffmpeg on your local machine (see Prerequisites section above)
+- **macOS**: `brew install ffmpeg`
+- **Linux**: `sudo apt-get install ffmpeg` or `sudo dnf install ffmpeg`
+- **Verify**: Run `ffmpeg -version` and `ffprobe -version` to confirm installation
+
+**Error: "ModuleNotFoundError: No module named 'src'"**
+- **Solution**: Run from project root using `python -m src.main` or use `./run_local.sh`
+- Make sure you're in the project root directory, not inside the `src/` folder
+
+**Error: "OPENAI_API_KEY environment variable not set"**
+- **Solution**: Create `.env` file with `OPENAI_API_KEY=your-key` and source it: `source .env`
+- Or export it: `export OPENAI_API_KEY=your-key`
 
 ## Documentation
 
