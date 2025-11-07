@@ -5,17 +5,38 @@ This agent specializes in analyzing sentiment towards a target person in transcr
 import json
 import datetime
 import os
-from typing import Dict, Any
+from typing import Dict, Any, TYPE_CHECKING
+
+from google.adk import Agent, Tool
+from google.adk.tools import ToolContext
+from google.adk.llms import VertexAILLM
+
+
+from src.sentiment_prompts import (
+    get_sentiment_context_prompt,
+    get_agent_system_instruction,
+    get_agent_user_input
+)
 
 # Google ADK imports
 try:
-    from google.adk import Agent, Tool
-    from google.adk.tools import ToolContext
-    from google.adk.llms import VertexAILLM
+    from google.adk import Agent, Tool  # type: ignore
+    from google.adk.tools import ToolContext  # type: ignore
+    # Try different possible import paths for VertexAILLM
+    try:
+        from google.adk.llms import VertexAILLM  # type: ignore
+    except ImportError:
+        try:
+            from google.adk.llm import VertexAILLM  # type: ignore
+        except ImportError:
+            # If ADK LLM wrapper not available, use VertexAI directly
+            from google.cloud.aiplatform import VertexAI  # type: ignore
+            VertexAILLM = VertexAI  # Alias for compatibility
     ADK_AVAILABLE = True
 except ImportError:
     # Fallback if ADK not available
     ADK_AVAILABLE = False
+    VertexAILLM = None  # type: ignore
     print("Warning: Google ADK not installed. Install with: pip install google-adk")
 
 
@@ -67,33 +88,12 @@ def analyze_sentiment_context(
     Analyzes sentiment of a specific context mentioning the target person.
     Uses LLM to understand sarcasm, irony, negation, and complex language.
     """
-    prompt = f"""Analyze the sentiment towards "{target_person}" in the following text excerpt.
-
-Text: "{context_text}"
-
-Consider:
-- Direct mentions vs indirect references (pronouns, titles)
-- Sarcasm, irony, or humor
-- Negation (e.g., "not great" is negative)
-- Context and tone
-- Overall meaning, not just individual words
-- Comparisons or relative statements
-
-Provide analysis in JSON format:
-{{
-    "sentiment": "positive" | "negative" | "neutral" | "mixed",
-    "score": <float between -1.0 (very negative) and 1.0 (very positive)>,
-    "confidence": <float between 0.0 and 1.0>,
-    "reasoning": "<brief explanation of why this sentiment, including specific phrases>",
-    "key_phrases": ["<phrase1>", "<phrase2>"],
-    "tone": "sarcastic" | "sincere" | "neutral" | "critical" | "praising"
-}}
-"""
+    prompt = get_sentiment_context_prompt(context_text, target_person)
     
     try:
         if llm is None:
             # Initialize LLM if not provided
-            if ADK_AVAILABLE:
+            if ADK_AVAILABLE and VertexAILLM is not None:
                 llm = VertexAILLM(
                     model_name=os.environ.get("GEMINI_MODEL", "gemini-2.0-flash-exp"),
                     temperature=0.0,
@@ -101,7 +101,7 @@ Provide analysis in JSON format:
                     location=os.environ.get("REGION", "us-central1")
                 )
             else:
-                raise ImportError("Google ADK not available")
+                raise ImportError("Google ADK not available or VertexAILLM not initialized")
         
         # Use ADK LLM to generate response
         response = llm.generate(prompt)
@@ -178,7 +178,7 @@ if ADK_AVAILABLE:
 
 def create_sentiment_agent():
     """Creates and returns a Google ADK sentiment analysis agent."""
-    if not ADK_AVAILABLE:
+    if not ADK_AVAILABLE or VertexAILLM is None:
         raise ImportError("Google ADK is required. Install with: pip install google-adk")
     
     # Initialize LLM
@@ -197,29 +197,7 @@ def create_sentiment_agent():
         name="SentimentAnalysisAgent",
         llm=llm,
         tools=tools,
-        system_instruction="""You are a specialized Sentiment Analysis Agent. Your task is to analyze 
-sentiment towards a specific person mentioned in transcribed video content.
-
-Follow these steps:
-1. Use 'extract_mentions' tool to find all mentions of the target person in the transcribed segments.
-2. For each mention found, use 'analyze_sentiment_context' to analyze the sentiment of that specific context.
-3. Consider the full context, including sarcasm, irony, negation, and indirect references.
-4. After analyzing all mentions, compile the results into a JSON report with this structure:
-   {
-     "mentions": [
-       {
-         "time_seconds": <float>,
-         "sentiment": "positive" | "negative" | "neutral" | "mixed",
-         "score": <float -1.0 to 1.0>,
-         "confidence": <float 0.0 to 1.0>,
-         "reasoning": "<explanation>",
-         "key_phrases": ["<phrase1>", "<phrase2>"],
-         "tone": "<tone>",
-         "context": "<context text>"
-       }
-     ]
-   }
-5. Return ONLY valid JSON, no additional text."""
+        system_instruction=get_agent_system_instruction()
     )
     
     return agent
@@ -241,13 +219,7 @@ def analyze_sentiment_for_person(segments_json: str, target_person: str, youtube
         agent = create_sentiment_agent()
         
         # Create user input
-        user_input = (
-            f"Analyze the sentiment towards '{target_person}' in the following transcribed video content.\n\n"
-            f"Transcribed segments: {segments_json}\n\n"
-            f"Find all mentions of '{target_person}' and analyze the sentiment of each mention, "
-            f"considering context, sarcasm, irony, and indirect references. "
-            f"Return the final analysis as a JSON object with a 'mentions' array."
-        )
+        user_input = get_agent_user_input(segments_json, target_person)
         
         # Execute agent
         result = agent.run(user_input)
@@ -321,6 +293,20 @@ def analyze_sentiment_for_person(segments_json: str, target_person: str, youtube
 
 def _analyze_without_agent(segments_json: str, target_person: str, youtube_url: str) -> str:
     """Fallback analysis without agent (direct LLM calls)."""
+    # Check if VertexAILLM is available
+    if VertexAILLM is None:
+        # If ADK is not available, return error report
+        return json.dumps({
+            "analysis_date": datetime.datetime.now().isoformat(),
+            "original_youtube_url": youtube_url,
+            "target_person": target_person,
+            "average_score": 0.0,
+            "total_mentions": 0,
+            "analysis_method": "Error: ADK not available",
+            "error": "Google ADK is not installed. Install with: pip install google-adk",
+            "mentions": []
+        })
+    
     # Initialize LLM directly
     llm = VertexAILLM(
         model_name=os.environ.get("GEMINI_MODEL", "gemini-2.0-flash-exp"),
