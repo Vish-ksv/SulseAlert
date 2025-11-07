@@ -13,8 +13,8 @@ env:
   GCS_BUCKET_NAME: your-gcs-bucket-name
   AGENT_SERVICE_NAME: sulsealert-agent
   TRIGGER_FUNCTION_NAME: sulsealert-websub-trigger
-  YOUTUBE_CHANNEL_ID: YOUR_CHANNEL_ID
-  TARGET_PERSON: Target-Person-Name 
+  YOUTUBE_CHANNEL_ID: UCEqQYyWRHI5bQhdyGvo0wpA
+  TARGET_PERSON: selvaperunthagai 
 
 jobs:
   deploy:
